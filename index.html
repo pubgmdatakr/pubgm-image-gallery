@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PUBGM Live APK Gallery</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#0e1014;color:#eef0f4;font-family:Inter,system-ui,-apple-system,Arial,sans-serif}
+header{padding:26px clamp(16px,4vw,54px);background:#171a21;border-bottom:1px solid #2a2e38}
+h1{margin:0;font-size:clamp(22px,3vw,32px);letter-spacing:-.5px}
+.sub{margin-top:7px;color:#9ba3b2;font-size:13px}
+.status{display:inline-flex;align-items:center;gap:8px;margin-top:14px;color:#b8c0ce;font-size:12px}
+.dot{width:8px;height:8px;border-radius:50%;background:#d39a3d}
+.dot.ok{background:#39c982}
+.dot.bad{background:#ed6464}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;padding:18px clamp(16px,4vw,54px)}
+input,select,button{background:#1a1e26;border:1px solid #343a47;border-radius:9px;color:#eef0f4;padding:11px 13px;font:inherit}
+input{flex:1;min-width:220px}
+button{cursor:pointer}
+button:hover{border-color:#d39a3d}
+#count{padding:0 clamp(16px,4vw,54px) 14px;color:#9ba3b2;font-size:13px}
+.grid{padding:0 clamp(16px,4vw,54px) 40px;display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:14px}
+.card{min-width:0;background:#181c23;border:1px solid #2b303a;border-radius:11px;overflow:hidden;cursor:pointer;transition:.16s}
+.card:hover{transform:translateY(-2px);border-color:#c8943c}
+.preview{height:145px;background:#242933;display:flex;align-items:center;justify-content:center;padding:8px}
+.preview img{max-width:100%;max-height:100%;object-fit:contain}
+.info{padding:10px 11px}
+.name{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{font-size:11px;color:#9099a8;margin-top:6px}
+.empty{grid-column:1/-1;color:#9ba3b2;padding:30px 0}
+#modal{display:none;position:fixed;inset:0;background:#000e;z-index:5;align-items:center;justify-content:center;padding:20px}
+#modal.open{display:flex}
+#modalBox{max-width:95vw;max-height:95vh;text-align:center}
+#big{max-width:90vw;max-height:78vh;object-fit:contain}
+#details{color:#d6dbe4;margin-top:12px;font-size:12px;overflow-wrap:anywhere;line-height:1.6}
+#close{position:fixed;right:18px;top:16px}
+.hint{padding:0 clamp(16px,4vw,54px) 24px;color:#7f8999;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>PUBG MOBILE · Live Asset Gallery</h1>
+  <div class="sub">Google Drive APK를 Colab에서 직접 읽는 실시간 이미지 탐색기</div>
+  <div class="status"><span id="dot" class="dot"></span><span id="status">Colab 서버 주소를 설정해야 합니다.</span></div>
+</header>
+<div class="toolbar">
+  <input id="search" placeholder="파일명 또는 APK 내부 경로 검색..." autocomplete="off">
+  <select id="format">
+    <option value="">모든 형식</option><option>PNG</option><option>WEBP</option><option>JPG</option><option>JPEG</option>
+  </select>
+  <button id="reload">새로고침</button>
+</div>
+<div id="count">연결 대기 중...</div>
+<div class="hint">이미지 원본은 GitHub에 저장되지 않습니다. 썸네일을 선택하면 Colab 서버에서 원본 APK 데이터를 읽어옵니다.</div>
+<div class="grid" id="gallery"></div>
+<div id="modal">
+  <button id="close">닫기 ✕</button>
+  <div id="modalBox"><img id="big"><div id="details"></div></div>
+</div>
+<script>
+// 1) Colab 셀 실행 후 출력된 https://....trycloudflare.com 주소를 여기에 입력하세요.
+const API_BASE = "PASTE_YOUR_CLOUDFLARE_URL_HERE".replace(/\/+$/,"");
+
+const gallery=document.getElementById("gallery");
+const search=document.getElementById("search");
+const format=document.getElementById("format");
+const count=document.getElementById("count");
+const statusEl=document.getElementById("status");
+const dot=document.getElementById("dot");
+let images=[];
+
+function setStatus(message,kind){
+  statusEl.textContent=message;
+  dot.className="dot"+(kind==="ok"?" ok":kind==="bad"?" bad":"");
+}
+function api(path){return API_BASE+path}
+async function loadImages(){
+  if(!API_BASE.startsWith("https://") || API_BASE.includes("PASTE_")){
+    setStatus("index.html에 Colab 주소를 입력하세요.","bad");
+    count.textContent="API 주소가 설정되지 않았습니다.";
+    return;
+  }
+  setStatus("Colab 서버에 연결 중...","");
+  count.textContent="이미지 목록을 불러오는 중...";
+  try{
+    const health=await fetch(api("/api/health"));
+    if(!health.ok) throw new Error("서버 상태 확인 실패: "+health.status);
+    const h=await health.json();
+    const res=await fetch(api("/api/images"));
+    if(!res.ok) throw new Error("이미지 목록 요청 실패: "+res.status);
+    const data=await res.json();
+    images=data.images||[];
+    setStatus(`연결됨 · ${h.apk_name||"APK"} · ${images.length}개 이미지`,"ok");
+    render();
+  }catch(e){
+    setStatus("연결 실패: "+e.message,"bad");
+    count.textContent="Colab이 실행 중인지, Cloudflare 주소가 정확한지 확인하세요.";
+  }
+}
+function render(){
+  const q=search.value.toLowerCase().trim(), fmt=format.value;
+  const filtered=images.filter(x=>(x.name+" "+x.path).toLowerCase().includes(q)&&(!fmt||x.format===fmt));
+  count.textContent=`${filtered.length.toLocaleString()} / ${images.length.toLocaleString()} images`;
+  gallery.innerHTML="";
+  if(!filtered.length){gallery.innerHTML='<div class="empty">조건에 맞는 이미지가 없습니다.</div>';return;}
+  const frag=document.createDocumentFragment();
+  filtered.forEach(x=>{
+    const card=document.createElement("article");card.className="card";
+    const preview=document.createElement("div");preview.className="preview";
+    const img=document.createElement("img");img.loading="lazy";img.alt=x.name;
+    img.src=api(`/api/thumbnail/${x.id}`);
+    preview.appendChild(img);
+    const info=document.createElement("div");info.className="info";
+    const name=document.createElement("div");name.className="name";name.textContent=x.name;
+    const meta=document.createElement("div");meta.className="meta";meta.textContent=`${x.width} × ${x.height} · ${x.format}`;
+    info.append(name,meta);card.append(preview,info);
+    card.addEventListener("click",()=>openImage(x));frag.appendChild(card);
+  });
+  gallery.appendChild(frag);
+}
+function openImage(x){
+  const big=document.getElementById("big");
+  big.src=api(`/api/image/${x.id}`);
+  document.getElementById("details").textContent=`${x.name} · ${x.width} × ${x.height} · ${x.format}\n${x.path}`;
+  document.getElementById("modal").classList.add("open");
+}
+document.getElementById("close").onclick=()=>document.getElementById("modal").classList.remove("open");
+document.getElementById("modal").onclick=e=>{if(e.target.id==="modal")e.currentTarget.classList.remove("open")};
+document.getElementById("reload").onclick=loadImages;
+search.oninput=render;format.onchange=render;
+loadImages();
+</script>
+</body>
+</html>
